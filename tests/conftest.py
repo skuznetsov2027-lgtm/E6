@@ -4,8 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from app.api.v1.deps import get_db
+from app.core.security import create_access_token, hash_password
 from app.main import app
-from app.models.domain import Base
+from app.models.domain import Base, User
 
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 
@@ -36,6 +37,7 @@ async def db_session():
 
 @pytest_asyncio.fixture(scope="function")
 async def client(db_session: AsyncSession):
+    """Неавторизований клієнт (підходить для test_auth.py)."""
     async def override_get_db():
         yield db_session
 
@@ -44,3 +46,25 @@ async def client(db_session: AsyncSession):
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
     app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture(scope="function")
+async def test_user(db_session: AsyncSession) -> User:
+    """Створює тестового користувача в БД."""
+    user = User(
+        email="default_tester@example.com",
+        password_hash=hash_password("TestPassword123!"),
+        full_name="Default Tester",
+    )
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
+
+
+@pytest_asyncio.fixture(scope="function")
+async def auth_client(client: AsyncClient, test_user: User):
+    """Авторизований клієнт із валідним Bearer-токеном (для test_tasks.py)."""
+    token = create_access_token(test_user.id)
+    client.headers.update({"Authorization": f"Bearer {token}"})
+    return client

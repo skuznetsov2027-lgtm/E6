@@ -1,9 +1,10 @@
+.env
+.env.dev
+.env.prod
+*.db
+uploads/
 .venv/
 __pycache__/
-*.pyc
-.env
-.env*
-!.env.example
+.pytest_cache/
 .mypy_cache/
 .ruff_cache/
-*.db

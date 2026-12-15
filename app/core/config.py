@@ -1,24 +1,35 @@
-from pathlib import Path
 import os
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV = os.getenv("APP_ENV", "dev")
 
+
 class Settings(BaseSettings):
-    APP_ENV: str = "dev"
     DATABASE_URL: str = "sqlite+aiosqlite:///./task_tracker.db"
+    UPLOAD_DIR: Path = Path("uploads")
+    MAX_FILE_SIZE: int = 5 * 1024 * 1024
+    ALLOWED_MIME_TYPES: list[str] = [
+        "image/jpeg",
+        "image/png",
+        "image/gif",
+        "application/pdf",
+        "text/plain",
+    ]
 
-    # Нові змінні для Етапу 4 (додайте їх також у .env.example)
+    # Зовнішнє API свят (з попередніх етапів)
     EXTERNAL_API_URL: str = "https://date.nager.at/api/v3"
-    EXTERNAL_API_KEY: str = ""
-    HTTP_TIMEOUT: float = 3.0
-    CACHE_TTL: int = 300
+    HTTP_TIMEOUT: float = 5.0
+    CACHE_TTL: int = 3600
 
-    model_config = SettingsConfigDict(
-        env_file=f".env.{ENV}",
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
+    # Налаштування JWT
+    SECRET_KEY: str = "CHANGE_ME_TO_A_STRONG_RANDOM_SECRET_KEY"
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
 settings = Settings()

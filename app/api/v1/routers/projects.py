@@ -4,13 +4,16 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.deps import get_db
+from app.api.v1.deps import get_current_user, get_db
 from app.models.domain import Project
 from app.schemas.project import ProjectCreate, ProjectUpdate, ProjectWithTasksRead
 from app.services.project_service import ProjectService
-from app.services.task_service import TaskService
 
-router = APIRouter(prefix="/projects", tags=["Projects"])
+router = APIRouter(
+    prefix="/projects",
+    tags=["Projects"],
+    dependencies=[Depends(get_current_user)],
+)
 
 @router.get("", response_model=list[ProjectWithTasksRead])
 async def list_projects(

@@ -1,7 +1,9 @@
 import time
 from typing import Any
+
 import httpx
 from fastapi import HTTPException
+
 from app.core.config import settings
 
 # Простий in-memory кеш: { "UA:2026": (expire_ts, data) }
@@ -9,10 +11,9 @@ _holidays_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 
 
 class HolidayService:
-
     async def get_public_holidays(
         self, year: int, country_code: str = "UA"
-    ) -> dict:
+    ) -> dict[str, Any]:
         cache_key = f"{country_code.upper()}:{year}"
         now = time.monotonic()
 
@@ -44,7 +45,7 @@ class HolidayService:
                 detail=(
                     f"Сервіс виробничого календаря тимчасово недоступний: {type(exc).__name__}"
                 ),
-            )
+            ) from exc
 
         except httpx.HTTPStatusError as exc:
             raise HTTPException(
@@ -52,7 +53,7 @@ class HolidayService:
                 detail=(
                     f"Помилка зовнішнього API: статус {exc.response.status_code}"
                 ),
-            )
+            ) from exc
 
         # 3. Збереження у кеш
         _holidays_cache[cache_key] = (now + settings.CACHE_TTL, data)

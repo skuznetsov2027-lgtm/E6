@@ -1,11 +1,12 @@
-import uuid
-import asyncio
 import logging
+import uuid
 from pathlib import Path
 from typing import Literal
+
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import settings
 from app.core.exceptions import NotFoundException
 from app.models.domain import Task, TaskPriority, TaskStatus, User
@@ -13,6 +14,7 @@ from app.repositories.project_repository import ProjectRepository
 from app.repositories.task_repository import TaskRepository
 from app.schemas.task import TaskCreate, TaskUpdate
 
+logger = logging.getLogger(__name__)
 
 class TaskService:
     def __init__(self, db: AsyncSession) -> None:
