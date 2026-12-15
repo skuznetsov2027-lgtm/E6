@@ -1,7 +1,7 @@
 import enum
 import uuid
 from datetime import datetime
-
+from sqlalchemy import Enum as SQLEnum
 from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship

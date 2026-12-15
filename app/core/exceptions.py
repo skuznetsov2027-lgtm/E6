@@ -11,11 +11,13 @@ class AppException(Exception):
         title: str,
         detail: str,
         error_type: str = "about:blank",
+        headers: dict[str, str] | None = None,
     ):
         self.status_code = status_code
         self.title = title
         self.detail = detail
         self.error_type = error_type
+        self.headers = headers
 
 
 class NotFoundException(AppException):
@@ -28,12 +30,36 @@ class NotFoundException(AppException):
         )
 
 
+class UnauthorizedException(AppException):
+    def __init__(self, detail: str = "Could not validate credentials."):
+        super().__init__(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            title="Unauthorized",
+            detail=detail,
+            error_type="https://api.tasktracker.local/errors/unauthorized",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+class ForbiddenException(AppException):
+    def __init__(
+        self, detail: str = "You do not have permission to perform this action."
+    ):
+        super().__init__(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Forbidden",
+            detail=detail,
+            error_type="https://api.tasktracker.local/errors/forbidden",
+        )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppException)
     async def app_exception_handler(request: Request, exc: AppException) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
             media_type="application/problem+json",
+            headers=exc.headers,
             content={
                 "type": exc.error_type,
                 "title": exc.title,
@@ -50,6 +76,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             media_type="application/problem+json",
+            headers=exc.headers,
             content={
                 "type": "about:blank",
                 "title": "HTTP Error",

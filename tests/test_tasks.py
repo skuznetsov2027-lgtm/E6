@@ -10,20 +10,12 @@ from app.core.config import settings
 from app.models.domain import Project, Task, User
 
 
-async def _create_project_in_db(db_session: AsyncSession) -> Project:
-    """Допоміжна функція для створення власника та проєкту в тестовій БД."""
-    user = User(
-        email=f"user_{uuid.uuid4().hex[:6]}@example.com",
-        password_hash="fake_hashed_password",
-        full_name="Test User",
-    )
-    db_session.add(user)
-    await db_session.flush()
-
+async def _create_project_in_db(db_session: AsyncSession, owner: User) -> Project:
+    """Допоміжна функція для створення проєкту, що належить поточному користувачеві."""
     project = Project(
         name="Test Project",
         description="Project for integration tests",
-        owner_id=user.id,
+        owner_id=owner.id,
     )
     db_session.add(project)
     await db_session.commit()
@@ -32,12 +24,12 @@ async def _create_project_in_db(db_session: AsyncSession) -> Project:
 
 
 async def test_create_task_and_check_db(
-    client: AsyncClient, db_session: AsyncSession
+    auth_client: AsyncClient, test_user: User, db_session: AsyncSession
 ) -> None:
-    project = await _create_project_in_db(db_session)
+    project = await _create_project_in_db(db_session, test_user)
 
     # 1. Запит на створення завдання
-    response = await client.post(
+    response = await auth_client.post(
         "/api/v1/tasks",
         json={
             "title": "Тестове завдання",
@@ -61,16 +53,17 @@ async def test_create_task_and_check_db(
 
 
 async def test_upload_and_download_file(
-    client: AsyncClient,
+    auth_client: AsyncClient,
+    test_user: User,
     db_session: AsyncSession,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path)
-    project = await _create_project_in_db(db_session)
+    project = await _create_project_in_db(db_session, test_user)
 
     # Створюємо завдання
-    res = await client.post(
+    res = await auth_client.post(
         "/api/v1/tasks",
         json={"title": "Task with file", "project_id": str(project.id)},
     )
@@ -78,7 +71,7 @@ async def test_upload_and_download_file(
     task_id = res.json()["id"]
 
     # 1. Спроба завантажити заборонений тип файлу (415)
-    bad_type_res = await client.post(
+    bad_type_res = await auth_client.post(
         f"/api/v1/tasks/{task_id}/attachment",
         files={"file": ("script.exe", b"binary", "application/x-msdownload")},
     )
@@ -86,7 +79,7 @@ async def test_upload_and_download_file(
 
     # 2. Спроба завантажити завеликий файл (413)
     monkeypatch.setattr(settings, "MAX_FILE_SIZE", 10)
-    big_file_res = await client.post(
+    big_file_res = await auth_client.post(
         f"/api/v1/tasks/{task_id}/attachment",
         files={"file": ("big.txt", b"0123456789012345", "text/plain")},
     )
@@ -95,7 +88,7 @@ async def test_upload_and_download_file(
 
     # 3. Завантаження валідного файлу (200)
     file_content = b"Hello, FastAPI!"
-    upload_res = await client.post(
+    upload_res = await auth_client.post(
         f"/api/v1/tasks/{task_id}/attachment",
         files={"file": ("note.txt", file_content, "text/plain")},
     )
@@ -109,6 +102,6 @@ async def test_upload_and_download_file(
     assert task_in_db.attachment_path is not None
 
     # 4. Отримання файлу назад (200)
-    download_res = await client.get(f"/api/v1/tasks/{task_id}/attachment")
+    download_res = await auth_client.get(f"/api/v1/tasks/{task_id}/attachment")
     assert download_res.status_code == 200
-    assert download_res.content == file_content 
+    assert download_res.content == file_content

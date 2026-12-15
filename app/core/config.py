@@ -7,6 +7,7 @@ ENV = os.getenv("APP_ENV", "dev")
 
 
 class Settings(BaseSettings):
+    APP_ENV: str = ENV
     DATABASE_URL: str = "sqlite+aiosqlite:///./task_tracker.db"
     UPLOAD_DIR: Path = Path("uploads")
     MAX_FILE_SIZE: int = 5 * 1024 * 1024
@@ -18,7 +19,7 @@ class Settings(BaseSettings):
         "text/plain",
     ]
 
-    # Зовнішнє API свят (з попередніх етапів)
+    # Зовнішнє API свят
     EXTERNAL_API_URL: str = "https://date.nager.at/api/v3"
     HTTP_TIMEOUT: float = 5.0
     CACHE_TTL: int = 3600
@@ -29,7 +30,21 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # Безпека, CORS та HTTPS
+    CORS_ORIGINS: list[str] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:5173",
+    ]
+    ALLOWED_HOSTS: list[str] = ["*"]
+
+    @property
+    def is_prod(self) -> bool:
+        return self.APP_ENV.lower() == "prod"
+
+    model_config = SettingsConfigDict(
+        env_file=(f".env.{ENV}", ".env"),
+        extra="ignore",
+    )
 
 
 settings = Settings()

@@ -2,11 +2,11 @@ import uuid
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.deps import get_db
+from app.api.v1.deps import CurrentUser, DbSession
+from app.core.config import settings
 from app.models.domain import Task, TaskPriority, TaskStatus
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
 from app.services.task_service import TaskService
@@ -16,19 +16,30 @@ router = APIRouter(prefix="/tasks", tags=["Tasks"])
 
 @router.get("", response_model=list[TaskRead], summary="Отримати список завдань")
 async def list_tasks(
+    current_user: CurrentUser,
+    db: DbSession,
     skip: int = Query(0, ge=0),
     limit: int = Query(10, ge=1, le=100),
     project_id: uuid.UUID | None = Query(None),
     status: TaskStatus | None = Query(None),
     priority: TaskPriority | None = Query(None),
     assignee_id: uuid.UUID | None = Query(None),
-    sort_by: Literal["position", "priority", "due_date", "created_at", "title"] = Query("position"),
+    sort_by: Literal["position", "priority", "due_date", "created_at", "title"] = Query(
+        "position"
+    ),
     order: Literal["asc", "desc"] = Query("asc"),
-    db: AsyncSession = Depends(get_db),
 ) -> list[Task]:
     service = TaskService(db)
     return await service.get_tasks(
-        skip, limit, project_id, status, priority, assignee_id, sort_by, order
+        current_user=current_user,
+        skip=skip,
+        limit=limit,
+        project_id=project_id,
+        status=status,
+        priority=priority,
+        assignee_id=assignee_id,
+        sort_by=sort_by,
+        order=order,
     )
 
 
@@ -37,6 +48,7 @@ async def list_tasks(
     summary="Завантажити вкладення до завдання",
     description="Приймає файли (PNG, JPEG, PDF, TXT) розміром до 5 МБ та прив'язує їх до завдання.",
     responses={
+        403: {"description": "Недостатньо прав доступу"},
         404: {"description": "Завдання не знайдено"},
         413: {"description": "Файл занадто великий"},
         415: {"description": "Недозволений формат файлу"},
@@ -44,11 +56,12 @@ async def list_tasks(
 )
 async def upload_task_attachment(
     task_id: uuid.UUID,
+    current_user: CurrentUser,
+    db: DbSession,
     file: UploadFile = File(...),
-    db: AsyncSession = Depends(get_db),
 ) -> dict[str, str | None]:
     service = TaskService(db)
-    task = await service.attach_file_to_task(task_id, file)
+    task = await service.attach_file_to_task(task_id, file, current_user)
     return {"filename": file.filename, "path": task.attachment_path}
 
 
@@ -58,23 +71,26 @@ async def upload_task_attachment(
     description="Повертає прикріплений до завдання файл клієнту.",
     response_class=FileResponse,
     responses={
+        403: {"description": "Недостатньо прав доступу"},
         404: {"description": "Завдання або файл не знайдено"},
     },
 )
 async def download_task_attachment(
     task_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ) -> FileResponse:
     service = TaskService(db)
-    task = await service.get_task(task_id)
+    task = await service.get_task(task_id, current_user)
     if not task.attachment_path:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="До цього завдання не прикріплено файл",
         )
 
-    file_path = Path(task.attachment_path)
-    if not file_path.exists():
+    upload_root = settings.UPLOAD_DIR.resolve()
+    file_path = Path(task.attachment_path).resolve()
+    if not file_path.is_relative_to(upload_root) or not file_path.exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Файл не знайдено на сервері",
@@ -84,9 +100,13 @@ async def download_task_attachment(
 
 
 @router.get("/{task_id}", response_model=TaskRead, summary="Отримати завдання за ID")
-async def get_task(task_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> Task:
+async def get_task(
+    task_id: uuid.UUID,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> Task:
     service = TaskService(db)
-    return await service.get_task(task_id)
+    return await service.get_task(task_id, current_user)
 
 
 @router.post(
@@ -95,17 +115,24 @@ async def get_task(task_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> Ta
     status_code=status.HTTP_201_CREATED,
     summary="Створити нове завдання",
 )
-async def create_task(data: TaskCreate, db: AsyncSession = Depends(get_db)) -> Task:
+async def create_task(
+    data: TaskCreate,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> Task:
     service = TaskService(db)
-    return await service.create_task(data)
+    return await service.create_task(data, current_user)
 
 
 @router.patch("/{task_id}", response_model=TaskRead, summary="Оновити завдання")
 async def update_task(
-    task_id: uuid.UUID, data: TaskUpdate, db: AsyncSession = Depends(get_db)
+    task_id: uuid.UUID,
+    data: TaskUpdate,
+    current_user: CurrentUser,
+    db: DbSession,
 ) -> Task:
     service = TaskService(db)
-    return await service.update_task(task_id, data)
+    return await service.update_task(task_id, data, current_user)
 
 
 @router.delete(
@@ -113,6 +140,10 @@ async def update_task(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Видалити завдання",
 )
-async def delete_task(task_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> None:
+async def delete_task(
+    task_id: uuid.UUID,
+    current_user: CurrentUser,
+    db: DbSession,
+) -> None:
     service = TaskService(db)
-    await service.delete_task(task_id)
+    await service.delete_task(task_id, current_user)
