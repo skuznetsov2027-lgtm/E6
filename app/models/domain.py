@@ -32,18 +32,28 @@ class TaskPriority(enum.StrEnum):
 class User(Base):
     __tablename__ = "users"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
-    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    full_name: Mapped[str] = mapped_column(String(150), nullable=False)
-    role: Mapped[UserRole] = mapped_column(Enum(UserRole), default=UserRole.MEMBER, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    email: Mapped[str] = mapped_column(
+        String(255), unique=True, index=True, nullable=False
+    )
+    full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    role: Mapped[str] = mapped_column(String(50), default="member", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    oauth_provider: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    oauth_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
-    assigned_tasks: Mapped[list["Task"]] = relationship(back_populates="assignee")
+    assigned_tasks: Mapped[list["Task"]] = relationship(
+        back_populates="assignee", foreign_keys="Task.assignee_id"
+    )
     refresh_tokens: Mapped[list["RefreshToken"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
-
 
 class Project(Base):
     __tablename__ = "projects"
@@ -57,7 +67,6 @@ class Project(Base):
     tasks: Mapped[list["Task"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
-
 
 class Task(Base):
     __tablename__ = "tasks"
@@ -89,7 +98,6 @@ class Task(Base):
         back_populates="task", cascade="all, delete-orphan"
     )
 
-
 class Comment(Base):
     __tablename__ = "comments"
 
@@ -100,7 +108,6 @@ class Comment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     task: Mapped["Task"] = relationship(back_populates="comments")
-
 
 class Attachment(Base):
     __tablename__ = "attachments"

@@ -1,13 +1,100 @@
+import logging
 from collections.abc import Awaitable, Callable
-
-from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.middleware.base import BaseHTTPMiddleware
+from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.api.v1.routers import auth, projects, tasks, users
 from app.core.config import settings
-from app.core.exceptions import register_exception_handlers
+from app.core.exceptions import (
+    sqlalchemy_exception_handler,
+    unhandled_exception_handler,
+    register_exception_handlers,
+)
+
+logger = logging.getLogger(__name__)
+
+MAX_JSON_BODY_SIZE = 1 * 1024 * 1024
+
+async def sqlalchemy_exception_handler(
+    request: Request, exc: SQLAlchemyError
+) -> JSONResponse:
+    logger.exception(
+        "Database error while processing %s %s",
+        request.method,
+        request.url.path,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "type": "about:blank",
+            "title": "Database Error",
+            "status": 500,
+            "detail": "Помилка обробки даних на сервері",
+        },
+    )
+
+async def unhandled_exception_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    logger.exception(
+        "Unhandled exception while processing %s %s",
+        request.method,
+        request.url.path,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "type": "about:blank",
+            "title": "Internal Server Error",
+            "status": 500,
+            "detail": "Внутрішня помилка сервера",
+        },
+    )
+
+def register_exception_handlers(app: FastAPI) -> None:
+    # Тут залишаються ваші існуючі app.add_exception_handler(...) з попередніх етапів
+    app.add_exception_handler(SQLAlchemyError, sqlalchemy_exception_handler)
+    app.add_exception_handler(Exception, unhandled_exception_handler)
+
+class LimitRequestSizeMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        # Для завантаження вкладень діє власний ліміт 5 МБ у роутері tasks.py
+        if not request.url.path.endswith("/attachment"):
+            content_length = request.headers.get("content-length")
+            if content_length:
+                try:
+                    if int(content_length) > MAX_JSON_BODY_SIZE:
+                        return JSONResponse(
+                            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                            content={"detail": "Розмір тіла запиту перевищує 1 МБ"},
+                        )
+                except ValueError:
+                    return JSONResponse(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        content={"detail": "Некоректний заголовок Content-Length"},
+                    )
+        return await call_next(request)
+
+
+app = FastAPI(title="Task Tracker API")
+
+# 1. Middleware обмеження розміру запитів
+app.add_middleware(LimitRequestSizeMiddleware)
+
+# 2. Безпечна обробка помилок без витоку внутрішніх деталей
+app.add_exception_handler(SQLAlchemyError, sqlalchemy_exception_handler)
+app.add_exception_handler(Exception, unhandled_exception_handler)
+
+# 3. Підключення роутерів (як у вашому поточному main.py)
+app.include_router(auth.router, prefix="/api/v1")
+app.include_router(users.router, prefix="/api/v1")
+app.include_router(projects.router, prefix="/api/v1")
+app.include_router(tasks.router, prefix="/api/v1")
 
 app = FastAPI(
     title="Task Tracker API",

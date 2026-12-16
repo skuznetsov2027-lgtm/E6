@@ -1,9 +1,10 @@
 import uuid
 from datetime import UTC, datetime
-
+import httpx
 import jwt
 from fastapi import HTTPException, status
-
+from fastapi import HTTPException, status
+from app.core.config import settings
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -19,6 +20,73 @@ from app.schemas.auth import TokenPair, UserRegister
 class AuthService:
     def __init__(self, user_repo: UserRepository) -> None:
         self.user_repo = user_repo
+
+    async def authenticate_oauth(self, code: str) -> dict:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            # 1. Обмін authorization code на access_token (GitHub)
+            token_resp = await client.post(
+                "https://github.com/login/oauth/access_token",
+                headers={"Accept": "application/json"},
+                data={
+                    "client_id": settings.OAUTH_CLIENT_ID,
+                    "client_secret": settings.OAUTH_CLIENT_SECRET,
+                    "code": code,
+                    "redirect_uri": settings.OAUTH_REDIRECT_URI,
+                },
+            )
+            if token_resp.status_code != 200:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Не вдалося отримати токен від OAuth-провайдера",
+                )
+
+            token_data = token_resp.json()
+            provider_token = token_data.get("access_token")
+            if not provider_token:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Невалідний або прострочений код авторизації",
+                )
+
+            auth_headers = {
+                "Authorization": f"Bearer {provider_token}",
+                "Accept": "application/vnd.github+json",
+            }
+
+            # 2. Отримання ID профілю
+            user_resp = await client.get("https://api.github.com/user", headers=auth_headers)
+            if user_resp.status_code != 200:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Не вдалося отримати профіль користувача",
+                )
+            user_info = user_resp.json()
+            oauth_sub = str(user_info["id"])
+            email = user_info.get("email")
+
+            # 3. Якщо email прихований у профілі — беремо основний підтверджений email
+            if not email:
+                emails_resp = await client.get(
+                    "https://api.github.com/user/emails", headers=auth_headers
+                )
+                if emails_resp.status_code == 200:
+                    for item in emails_resp.json():
+                        if item.get("primary") and item.get("verified"):
+                            email = item.get("email")
+                            break
+
+            if not email:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Не вдалося отримати підтверджений email від провайдера",
+                )
+
+        # 4. Створення/пошук користувача в БД та генерація локальної пари JWT-токенів
+        user = await self.user_repo.get_or_create_oauth_user(
+            email=email, provider="github", oauth_sub=oauth_sub
+        )
+        # Використовуємо ваш існуючий метод генерації access + refresh токенів
+        return await self._issue_tokens_for_user(user)
 
     async def register(self, data: UserRegister) -> User:
         existing = await self.user_repo.get_by_email(data.email)

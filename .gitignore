@@ -1,28 +1,10 @@
-# Віртуальне середовище
 .venv/
-venv/
-env/
-
-# Секрети та конфігурація середовищ
-.env
-.env.*
-!.env.example
-
-# Локальна база даних та завантажені файли
-*.db
-*.sqlite3
-uploads/*
-!uploads/.gitkeep
-
-# Кеші Python та інструментів тестування/лінтингу
 __pycache__/
 *.py[cod]
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
-
-# IDE
-.vscode/
-.idea/
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite3
+uploads/

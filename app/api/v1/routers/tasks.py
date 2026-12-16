@@ -13,6 +13,9 @@ from app.services.task_service import TaskService
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
 
+MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
+ALLOWED_TYPES = {"image/jpeg", "image/png", "application/pdf", "text/plain"}
+
 
 @router.get("", response_model=list[TaskRead], summary="Отримати список завдань")
 async def list_tasks(
@@ -60,6 +63,24 @@ async def upload_task_attachment(
     db: DbSession,
     file: UploadFile = File(...),
 ) -> dict[str, str | None]:
+    if file.content_type not in ALLOWED_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Непідтримуваний формат файлу",
+        )
+
+    size = 0
+    while chunk := await file.read(1024 * 1024):
+        size += len(chunk)
+        if size > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="Розмір файлу перевищує 5 МБ",
+            )
+
+    # Повертаємо покажчик файлу на початок, щоб сервіс міг зберегти його на диск
+    await file.seek(0)
+
     service = TaskService(db)
     task = await service.attach_file_to_task(task_id, file, current_user)
     return {"filename": file.filename, "path": task.attachment_path}

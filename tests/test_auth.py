@@ -5,10 +5,10 @@ from httpx import AsyncClient
 @pytest.mark.asyncio
 async def test_full_auth_cycle(client: AsyncClient):
     user_data = {
-        "email": "testuser@example.com",
-        "password": "StrongPassword123!",
-        "full_name": "Test User"
-    }
+    "email": "testuser@example.com",
+    "password": "StrongPassword123!",
+    "full_name": "Test User"
+}
 
     # 1. Реєстрація
     reg_res = await client.post("/api/v1/auth/register", json=user_data)

@@ -11,6 +11,44 @@ class UserRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
 
+    async def get_or_create_oauth_user(
+        self, email: str, provider: str, oauth_sub: str
+    ) -> User:
+        # 1. Шукаємо за прив'язкою OAuth
+        stmt = select(User).where(
+            User.oauth_provider == provider,
+            User.oauth_sub == oauth_sub,
+        )
+        result = await self.session.execute(stmt)
+        user = result.scalar_one_or_none()
+        if user:
+            return user
+
+        # 2. Якщо користувач уже реєструвався з цим email — прив'язуємо OAuth
+        stmt_email = select(User).where(User.email == email)
+        result_email = await self.session.execute(stmt_email)
+        user = result_email.scalar_one_or_none()
+        if user:
+            user.oauth_provider = provider
+            user.oauth_sub = oauth_sub
+            await self.session.commit()
+            await self.session.refresh(user)
+            return user
+
+        # 3. Створюємо нового користувача без пароля
+        new_user = User(
+            email=email,
+            password_hash=None,
+            oauth_provider=provider,
+            oauth_sub=oauth_sub,
+            role="member",
+        )
+        
+        self.session.add(new_user)
+        await self.session.commit()
+        await self.session.refresh(new_user)
+        return new_user
+
     async def get_by_email(self, email: str) -> User | None:
         result = await self.db.execute(select(User).where(User.email == email))
         return result.scalar_one_or_none()

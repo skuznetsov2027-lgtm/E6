@@ -5,8 +5,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV = os.getenv("APP_ENV", "dev")
 
-
 class Settings(BaseSettings):
+    OAUTH_CLIENT_ID: str = "dummy-client-id"
+    OAUTH_CLIENT_SECRET: str = "dummy-client-secret"
+    OAUTH_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/oauth/callback"
     APP_ENV: str = ENV
     DATABASE_URL: str = "sqlite+aiosqlite:///./task_tracker.db"
     UPLOAD_DIR: Path = Path("uploads")
